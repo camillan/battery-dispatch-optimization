@@ -1,0 +1,16 @@
+# Data
+pandas
+pyarrow        # fast parquet files that keep dates and time zones intact
+gridstatus     # downloads CAISO market data
+pytz           # time zones; gridstatus needs it but doesn't list it
+
+# Forecasting
+statsmodels    # classic time series (SARIMA)
+lightgbm       # gradient-boosted trees
+
+# Optimization
+cvxpy          # linear programming for the battery schedule
+
+# Plots and tests
+matplotlib
+pytest
