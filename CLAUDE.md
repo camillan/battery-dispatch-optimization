@@ -29,7 +29,8 @@ and measure how much revenue each forecast would earn.
   matplotlib, pytest.
 - Plain `.py` scripts in `src/`. No notebooks.
 - Raw data goes in `data/raw/` and is never edited. Processed data goes in
-  `data/processed/`.
+  `data/processed/`. Git ignores both folders; the scripts rebuild them
+  (`src.fetch_data`, then `src.clean_data`).
 - Write a short pytest test for each data-cleaning and optimization function
   (tests live in `tests/`).
 - **No leakage:** never use future information in features. Flag anything that

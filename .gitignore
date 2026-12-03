@@ -6,8 +6,10 @@ venv/
 .env
 .env.*
 
-# Raw data (re-downloadable, never edited, can be large)
+# Data: raw is re-downloadable and never edited; processed is rebuilt by
+# src/clean_data.py. The scripts are the source of truth, not the files.
 data/raw/
+data/processed/
 
 # Python bytecode and caches
 __pycache__/
