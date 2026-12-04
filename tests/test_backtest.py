@@ -61,3 +61,16 @@ def test_bad_forecast_earns_less_than_perfect():
     flipped = lambda history, target: -prices.set_index("interval_start").loc[
         target["interval_start"], "lmp"].to_numpy()
     assert run_backtest(prices, flipped)["revenue"].sum() < perfect
+
+
+def test_days_before_score_from_are_history_only():
+    prices = fake_prices()
+    seen = []
+
+    def spy(history, target):
+        seen.append(len(history))
+        return np.full(len(target), 30.0)
+
+    results = run_backtest(prices, spy, score_from=pd.Timestamp("2025-04-02").date())
+    assert [str(d) for d in results["date"]] == ["2025-04-02", "2025-04-03"]
+    assert seen == [24, 48]  # day 1 is still visible as history

@@ -6,6 +6,7 @@ are skipped, so it is safe to re-run if it stops partway.
 Run from the project folder:
     .venv/bin/python -m src.fetch_data --test   # first week of Jan, prints only
     .venv/bin/python -m src.fetch_data          # all of 2025, saves to data/raw/
+    .venv/bin/python -m src.fetch_data --year 2024   # history year
 """
 
 import argparse
@@ -75,10 +76,11 @@ def report(df: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--test", action="store_true", help="fetch one week, save nothing")
+    parser.add_argument("--year", type=int, default=config.YEAR, help="year to download")
     args = parser.parse_args()
 
     if args.test:
-        start = pd.Timestamp(f"{config.YEAR}-01-01", tz=config.TIMEZONE)
+        start = pd.Timestamp(f"{args.year}-01-01", tz=config.TIMEZONE)
         end = start + pd.Timedelta(days=7)
         df = fetch_range(start, end)
         report(df, start, end)
@@ -86,7 +88,7 @@ def main() -> None:
         return
 
     config.RAW_DIR.mkdir(parents=True, exist_ok=True)
-    for start, end in month_ranges(config.YEAR, config.TIMEZONE):
+    for start, end in month_ranges(args.year, config.TIMEZONE):
         path = config.RAW_DIR / f"caiso_da_sp15_{start:%Y-%m}.parquet"
         if path.exists():
             print(f"  {start:%Y-%m}: already saved, skipping")

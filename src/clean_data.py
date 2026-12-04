@@ -1,11 +1,13 @@
 """Combine the raw monthly price files into one clean hourly table.
 
-Reads data/raw/ (never modifies it) and writes data/processed/prices_2025.parquet.
+Reads data/raw/ (never modifies it) and writes data/processed/prices_<year>.parquet.
 
 Run from the project folder:
-    .venv/bin/python -m src.clean_data
+    .venv/bin/python -m src.clean_data              # 2025, the test year
+    .venv/bin/python -m src.clean_data --year 2024  # history year
 """
 
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -22,11 +24,12 @@ COLUMNS = {
 }
 
 
-def load_raw(raw_dir: Path) -> pd.DataFrame:
-    """Read every monthly parquet file in raw_dir and stack them into one table."""
-    files = sorted(raw_dir.glob("caiso_da_sp15_*.parquet"))
+def load_raw(raw_dir: Path, year: int) -> pd.DataFrame:
+    """Read one year's monthly parquet files in raw_dir and stack them into one table."""
+    files = sorted(raw_dir.glob(f"caiso_da_sp15_{year}-*.parquet"))
     if not files:
-        raise FileNotFoundError(f"No raw price files in {raw_dir}. Run src.fetch_data first.")
+        raise FileNotFoundError(
+            f"No {year} raw price files in {raw_dir}. Run src.fetch_data --year {year} first.")
     return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
 
 
@@ -73,16 +76,26 @@ def add_date_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def main() -> None:
-    start = pd.Timestamp(f"{config.YEAR}-01-01", tz=config.TIMEZONE)
-    end = pd.Timestamp(f"{config.YEAR + 1}-01-01", tz=config.TIMEZONE)
+def load_prices(years: list[int], processed_dir: Path = config.PROCESSED_DIR) -> pd.DataFrame:
+    """Read cleaned yearly files and stack them into one hourly table, in time order."""
+    frames = [pd.read_parquet(processed_dir / f"prices_{y}.parquet") for y in sorted(years)]
+    return pd.concat(frames, ignore_index=True)
 
-    df = tidy(load_raw(config.RAW_DIR))
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--year", type=int, default=config.YEAR, help="year to clean")
+    year = parser.parse_args().year
+
+    start = pd.Timestamp(f"{year}-01-01", tz=config.TIMEZONE)
+    end = pd.Timestamp(f"{year + 1}-01-01", tz=config.TIMEZONE)
+
+    df = tidy(load_raw(config.RAW_DIR, year))
     check_hourly(df, start, end)
     df = add_date_columns(df)
 
     config.PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
-    out = config.PROCESSED_DIR / f"prices_{config.YEAR}.parquet"
+    out = config.PROCESSED_DIR / f"prices_{year}.parquet"
     df.to_parquet(out, index=False)
 
     hours_per_day = df.groupby("date").size()

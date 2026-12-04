@@ -9,7 +9,8 @@ and measure how much revenue each forecast would earn.
 - **Data:** CAISO day-ahead (DA) hourly prices for the SP15 trading hub, pulled with
   the `gridstatus` Python library, Pacific time. **2025 is the test year**
   (all results are reported on it). **2024 is history only**, so forecasts in early
-  2025 have a full year behind them (not yet downloaded; needed for step 7).
+  2025 have a full year behind them (`config.HISTORY_YEARS`; the backtest's
+  `score_from` skips scoring those days).
 - **Battery:** 1 MW power, 4 MWh energy (a 4-hour battery), 85% round-trip efficiency,
   cannot charge and discharge in the same hour.
 - **Optimizer:** a mixed-integer linear program (MILP: an LP plus one yes/no
@@ -26,19 +27,20 @@ and measure how much revenue each forecast would earn.
 
 ## Progress
 
-Run everything from the project folder with `.venv/bin/python -m src.<script>`;
+Run everything from the project folder with `.venv/bin/python -m src.<script>`
+(fetch/clean take `--year`, default 2025; backtest takes `--method perfect_foresight|naive`);
 tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
 
 | Step | Status | Where |
 |---|---|---|
 | 1. Environment (Python 3.11 via uv, `.venv`) | done | `requirements.txt` |
 | 2. Download 2025 prices | done | `src/fetch_data.py` (retries; CAISO often hangs up) |
-| 3. Clean into one hourly table | done | `src/clean_data.py` → `data/processed/prices_2025.parquet` |
+| 3. Clean into one hourly table | done | `src/clean_data.py` → `data/processed/prices_<year>.parquet` (2024 + 2025) |
 | 4. Explore (duck curve, heatmap, spreads) | done | `src/explore.py`, `results/figures/01-04` |
 | 5. Battery optimizer (MILP, cvxpy + HiGHS) | done | `src/optimizer.py` |
 | 6. Perfect-foresight backtest | done | `src/backtest.py`, `src/plots.py`, `results/` |
-| 7. Naive forecast (tomorrow = today) | **next** | first: fetch + clean 2024 as history |
-| 8. SARIMA forecast | to do | |
+| 7. Naive forecast (tomorrow = today) | done | `src/forecasts.py`, `results/backtest_naive.csv` |
+| 8. SARIMA forecast | **next** | add to `src/forecasts.py` and `METHODS` in `src/backtest.py` |
 | 9. LightGBM forecast | to do | |
 | 10. Results table: % of perfect foresight, plus MAE | to do | |
 | 11. README for employers | to do | |
@@ -47,6 +49,11 @@ Key results so far:
 - 2025 has 8,760 hours, 976 of them with negative prices (mostly Feb–May middays).
 - Perfect-foresight ceiling: **$52,019** for 2025 ($52/kW-year), about 1.3 cycles/day.
   Best month March ($7,492), worst December ($1,509).
+- 2024 history: 8,784 hours, 1,169 negative.
+- Naive: **$49,881 = 95.9% of perfect foresight**, MAE $6.21/MWh. Weakest in
+  Nov and Dec (89%); 7 losing days, worst 2025-12-31 (-$35).
+- Daylight saving in naive (user's choice): match by clock hour; an hour missing
+  yesterday takes yesterday's previous hour; a repeated hour uses the first one.
 
 ## Forecasting decisions (settled; don't reopen unless the user asks)
 

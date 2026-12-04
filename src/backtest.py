@@ -12,22 +12,35 @@ so a forecast can't peek at the day it is predicting. Perfect foresight is the
 one deliberate exception: it looks up the actual prices on purpose.
 
 Run from the project folder:
-    .venv/bin/python -m src.backtest
+    .venv/bin/python -m src.backtest                  # perfect foresight (the ceiling)
+    .venv/bin/python -m src.backtest --method naive   # tomorrow = today
 """
+
+import argparse
+import datetime as dt
 
 import numpy as np
 import pandas as pd
 
 from src import config
+from src.clean_data import load_prices
+from src.forecasts import naive
 from src.optimizer import optimize_day, revenue
 
 PRICE_COLUMNS = ["lmp", "energy", "congestion", "loss"]
 
 
-def run_backtest(prices: pd.DataFrame, forecast_fn) -> pd.DataFrame:
-    """One row per day: revenue at actual prices, forecast error, energy moved."""
+def run_backtest(prices: pd.DataFrame, forecast_fn,
+                 score_from: dt.date | None = None) -> pd.DataFrame:
+    """One row per day: revenue at actual prices, forecast error, energy moved.
+
+    Days before `score_from` are history only: forecasts can see them, but they
+    are not scored. With no `score_from`, every day is scored.
+    """
     rows = []
     for day, target in prices.groupby("date", sort=True):
+        if score_from is not None and day < score_from:
+            continue
         history = prices[prices["interval_start"] < target["interval_start"].min()]
         blind_target = target.drop(columns=PRICE_COLUMNS)
 
@@ -87,20 +100,38 @@ def chart_monthly_revenue(results: pd.DataFrame, name: str, label: str) -> None:
     plt.close(fig)
 
 
+METHODS = {
+    # name: (label for charts and printouts, function that builds the forecast)
+    "perfect_foresight": ("Perfect foresight", perfect_foresight),
+    "naive": ("Naive (tomorrow = today)", lambda prices: naive),
+}
+
+
 def main() -> None:
-    prices = pd.read_parquet(config.PROCESSED_DIR / f"prices_{config.YEAR}.parquet")
-    results = run_backtest(prices, perfect_foresight(prices))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--method", choices=list(METHODS), default="perfect_foresight")
+    name = parser.parse_args().method
+    label, build = METHODS[name]
+
+    prices = load_prices(config.HISTORY_YEARS + [config.YEAR])
+    results = run_backtest(prices, build(prices), score_from=dt.date(config.YEAR, 1, 1))
 
     config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    out = config.RESULTS_DIR / "backtest_perfect_foresight.csv"
+    out = config.RESULTS_DIR / f"backtest_{name}.csv"
     results.to_csv(out, index=False)
-    chart_monthly_revenue(results, "perfect_foresight", "Perfect foresight")
+    chart_monthly_revenue(results, name, label)
 
     s = summarize(results)
     monthly = results.groupby(pd.to_datetime(results["date"]).dt.strftime("%b"), sort=False)["revenue"].sum()
     print(f"Saved daily results to {out}")
-    print(f"Perfect-foresight revenue, {config.YEAR}: ${s['total_revenue']:,.0f} "
-          f"(${s['per_kw_year']:,.0f}/kW-year)")
+    print(f"{label} revenue, {config.YEAR}: ${s['total_revenue']:,.0f} "
+          f"(${s['per_kw_year']:,.0f}/kW-year)  |  forecast MAE: "
+          f"${results['forecast_mae'].mean():.2f}/MWh")
+    ceiling_file = config.RESULTS_DIR / "backtest_perfect_foresight.csv"
+    if name != "perfect_foresight" and ceiling_file.exists():
+        ceiling = pd.read_csv(ceiling_file)["revenue"].sum()
+        print(f"Captures {s['total_revenue'] / ceiling:.1%} of perfect-foresight revenue "
+              f"(${ceiling:,.0f})")
     print(f"Average per day: ${s['mean_daily_revenue']:,.0f}  |  idle days: {s['idle_days']}  "
           f"|  full cycles: {s['full_cycles']:.0f}")
     print(f"Best month: {monthly.idxmax()} (${monthly.max():,.0f})  |  "
