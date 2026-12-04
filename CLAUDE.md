@@ -6,13 +6,15 @@ and measure how much revenue each forecast would earn.
 
 ## Version 1 scope
 
-- **Data:** 1 year of CAISO day-ahead (DA) hourly prices for the SP15 trading hub,
-  pulled with the `gridstatus` Python library. Period: calendar year 2025
-  (Jan 1 – Dec 31, Pacific time).
+- **Data:** CAISO day-ahead (DA) hourly prices for the SP15 trading hub, pulled with
+  the `gridstatus` Python library, Pacific time. **2025 is the test year**
+  (all results are reported on it). **2024 is history only**, so forecasts in early
+  2025 have a full year behind them (not yet downloaded; needed for step 7).
 - **Battery:** 1 MW power, 4 MWh energy (a 4-hour battery), 85% round-trip efficiency,
   cannot charge and discharge in the same hour.
-- **Optimizer:** a linear program that picks the best hourly schedule for a given
-  price forecast.
+- **Optimizer:** a mixed-integer linear program (MILP: an LP plus one yes/no
+  charge-or-discharge switch per hour) that picks the best hourly schedule for a
+  given price forecast. Each day starts and ends empty.
 - **Forecasts compared:**
   1. Perfect foresight: uses actual prices. This is the ceiling.
   2. Naive: tomorrow's prices = today's prices.
@@ -21,6 +23,59 @@ and measure how much revenue each forecast would earn.
 - **Evaluation:** each schedule is chosen using its forecast, then paid at **actual**
   prices.
 - **Headline metric:** % of perfect-foresight revenue each forecast captures.
+
+## Progress
+
+Run everything from the project folder with `.venv/bin/python -m src.<script>`;
+tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
+
+| Step | Status | Where |
+|---|---|---|
+| 1. Environment (Python 3.11 via uv, `.venv`) | done | `requirements.txt` |
+| 2. Download 2025 prices | done | `src/fetch_data.py` (retries; CAISO often hangs up) |
+| 3. Clean into one hourly table | done | `src/clean_data.py` → `data/processed/prices_2025.parquet` |
+| 4. Explore (duck curve, heatmap, spreads) | done | `src/explore.py`, `results/figures/01-04` |
+| 5. Battery optimizer (MILP, cvxpy + HiGHS) | done | `src/optimizer.py` |
+| 6. Perfect-foresight backtest | done | `src/backtest.py`, `src/plots.py`, `results/` |
+| 7. Naive forecast (tomorrow = today) | **next** | first: fetch + clean 2024 as history |
+| 8. SARIMA forecast | to do | |
+| 9. LightGBM forecast | to do | |
+| 10. Results table: % of perfect foresight, plus MAE | to do | |
+| 11. README for employers | to do | |
+
+Key results so far:
+- 2025 has 8,760 hours, 976 of them with negative prices (mostly Feb–May middays).
+- Perfect-foresight ceiling: **$52,019** for 2025 ($52/kW-year), about 1.3 cycles/day.
+  Best month March ($7,492), worst December ($1,509).
+
+## Forecasting decisions (settled; don't reopen unless the user asks)
+
+- **Walk-forward:** each day of 2025 is forecast using only earlier data, then the
+  plan is paid at actual prices. `run_backtest(prices, forecast_fn)` in
+  `src/backtest.py` does this and already hides the target day's prices.
+- **No validation set in Version 1.** Pick sensible model settings up front, write
+  them here, and don't tune them on 2025 results.
+- **LightGBM:** rolling 365-day training window, retrained monthly.
+- **SARIMA** (the user's choice, kept over linear regression): short rolling window
+  of a few weeks, refit daily.
+- **LightGBM features** (proposed; confirm with the user before building):
+  - Prices: same hour on D-1, D-2, D-7; 7-day average for that hour; D-1 daily
+    mean, min and max.
+  - Calendar: hour of day, day of week, month, US holiday flag.
+  - Match "same hour on D-1" by (date, hour), not by shifting 24 rows; row shifts
+    break on 23- and 25-hour days.
+  - Excluded (leak): any price from day D.
+- Add a comparison dispatch chart (forecast plan vs perfect plan on the same day)
+  using `src/plots.py`.
+
+## Version 2 ideas (not in scope now)
+
+- Battery wear cost per MWh cycled. Without it the optimizer makes tiny "swap" trades
+  on negative-price afternoons (e.g. 2025-04-03 1–3 p.m.) that wear wouldn't justify.
+- More LightGBM inputs that are known day-ahead: CAISO load and solar/wind
+  forecasts (via gridstatus), natural gas prices.
+- A validation year (download 2023, tune on 2024, test on 2025).
+- Bid-based market participation instead of a fixed self-schedule.
 
 ## Rules
 
