@@ -27,3 +27,7 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+
+# Claude Code project notes: kept locally, not published
+CLAUDE.md
+.claude/
