@@ -36,7 +36,7 @@ and measure how much revenue each forecast would earn.
 Run everything from the project folder with `.venv/bin/python -m src.<script>`
 (fetch/clean take `--year`, default 2025; backtest takes `--method perfect_foresight|naive|sarima|lightgbm`; run perfect_foresight
 first, since the others are scored against its CSV);
-tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
+then `src.compare` for the table and charts; tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
 
 | Step | Status | Where |
 |---|---|---|
@@ -49,8 +49,8 @@ tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
 | 7. Naive forecast (tomorrow = today) | done | `src/forecasts.py`, `results/backtest_naive.csv` |
 | 8. SARIMA forecast | done | `src/forecasts.py`, `results/backtest_sarima.csv` (~5 min run) |
 | 9. LightGBM forecast | done | `src/forecasts.py`, `results/backtest_lightgbm.csv` (~1 min run) |
-| 10. Results table: % of perfect foresight, plus MAE | **next** | also the forecast-vs-perfect dispatch chart |
-| 11. README for employers | to do | include the formal MILP: objective and every constraint, in math notation (user asked) |
+| 10. Results table: % of perfect foresight, plus MAE | done | `src/compare.py` → `results/summary.csv`, figures 07-09 |
+| 11. README for employers | **next** | include the formal MILP: objective and every constraint, in math notation (user asked) |
 
 Key results so far (2025, with $20/MWh wear; profit = revenue minus wear):
 - 2025 has 8,760 hours, 976 of them with negative prices (mostly Feb–May middays).
@@ -101,8 +101,10 @@ Key results so far (2025, with $20/MWh wear; profit = revenue minus wear):
   - Match "same hour on D-1" by (date, hour), not by shifting 24 rows; row shifts
     break on 23- and 25-hour days.
   - Excluded (leak): any price from day D.
-- Add a comparison dispatch chart (forecast plan vs perfect plan on the same day)
-  using `src/plots.py`.
+- Comparison dispatch chart (figure 09): the best forecast vs the perfect plan on a
+  typical day (its share of perfect nearest its median) and its worst day. SARIMA's
+  worst, 2025-11-14: it expected a midday solar dip that never came, cycled, and
+  lost $78 while perfect foresight stayed idle.
 
 ## Version 2 ideas (not in scope now)
 
