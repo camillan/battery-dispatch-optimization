@@ -24,7 +24,7 @@ import pandas as pd
 
 from src import config
 from src.clean_data import load_prices
-from src.forecasts import naive, sarima
+from src.forecasts import LightGBMForecaster, naive, sarima
 from src.optimizer import optimize_day, profit, revenue, wear
 
 PRICE_COLUMNS = ["lmp", "energy", "congestion", "loss"]
@@ -110,6 +110,7 @@ METHODS = {
     "perfect_foresight": ("Perfect foresight", perfect_foresight),
     "naive": ("Naive (tomorrow = today)", lambda prices: naive),
     "sarima": ("SARIMA", lambda prices: sarima),
+    "lightgbm": ("LightGBM", lambda prices: LightGBMForecaster()),
 }
 
 

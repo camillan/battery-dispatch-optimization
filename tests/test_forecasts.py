@@ -7,7 +7,7 @@ import pytest
 from src.backtest import PRICE_COLUMNS
 from src.clean_data import add_date_columns
 from src import forecasts
-from src.forecasts import naive, sarima
+from src.forecasts import FEATURES, LightGBMForecaster, make_features, naive, sarima
 
 TZ = "US/Pacific"
 
@@ -122,3 +122,87 @@ def test_sarima_falls_back_to_naive_when_fit_fails(monkeypatch):
     history, target = split(duck_days("2025-04-01", "2025-05-01"), "2025-04-30")
     np.testing.assert_allclose(sarima(history, target), naive(history, target))
     assert len(sarima.fallbacks) == 1
+
+
+# --- LightGBM ---------------------------------------------------------------
+
+def rows_for(df: pd.DataFrame, day: str) -> pd.DataFrame:
+    return df[df["date"] == pd.Timestamp(day).date()]
+
+
+def test_features_use_the_right_earlier_days():
+    df = hourly("2025-04-01", "2025-04-10")  # price = day + hour/100
+    X = make_features(df, rows_for(df, "2025-04-09"))
+    h13 = X[X["hour"] == 13].iloc[0]
+    assert h13["lag_1d"] == pytest.approx(8.13)
+    assert h13["lag_2d"] == pytest.approx(7.13)
+    assert h13["lag_7d"] == pytest.approx(2.13)
+    assert h13["avg_7d"] == pytest.approx(np.mean([d + 0.13 for d in range(2, 9)]))
+    assert h13["prev_day_min"] == pytest.approx(8.00)
+    assert h13["prev_day_max"] == pytest.approx(8.23)
+
+
+def test_features_never_use_the_target_day_or_later():
+    # The leakage guard: scrambling day D and after must not change D's features.
+    df = hourly("2025-04-01", "2025-04-12")
+    before = make_features(df, rows_for(df, "2025-04-09"))
+    scrambled = df.copy()
+    scrambled.loc[scrambled["date"] >= pd.Timestamp("2025-04-09").date(), "lmp"] = 999.0
+    after = make_features(scrambled, rows_for(scrambled, "2025-04-09"))
+    pd.testing.assert_frame_equal(before, after)
+
+
+def test_features_on_daylight_saving_days():
+    # March 10's 2 a.m. takes March 9's 1 a.m. (March 9 skipped 2 a.m.).
+    df = hourly("2025-03-02", "2025-03-11")
+    X = make_features(df, rows_for(df, "2025-03-10"))
+    assert X.loc[X["hour"] == 2, "lag_1d"].iloc[0] == pytest.approx(9.01)
+    # November 2 has two 1 a.m. rows: both get the same features.
+    df = hourly("2025-10-25", "2025-11-03")
+    X = make_features(df, rows_for(df, "2025-11-02"))
+    assert len(X) == 25
+    ones = X[X["hour"] == 1]
+    assert len(ones) == 2 and ones.iloc[0].equals(ones.iloc[1])
+
+
+def test_holiday_flag():
+    df = hourly("2025-06-25", "2025-07-06")
+    X = make_features(df, rows_for(df, "2025-07-04"))
+    assert (X["is_holiday"] == 1).all()
+
+
+def lgbm_history(end: str) -> pd.DataFrame:
+    """60 days of duck-shaped prices ending the day before `end`."""
+    start = (pd.Timestamp(end) - pd.Timedelta(days=60)).strftime("%Y-%m-%d")
+    return duck_days(start, end)
+
+
+def test_lightgbm_learns_the_daily_shape():
+    df = lgbm_history("2025-05-03")
+    history, target = split(df, "2025-05-02")
+    forecast = LightGBMForecaster()(history, target)
+    assert len(forecast) == 24
+    assert forecast[19] - forecast[12] > 40  # evening well above midday
+
+
+def test_lightgbm_trains_once_per_month_on_data_before_the_month():
+    df = lgbm_history("2025-05-04")
+    f = LightGBMForecaster()
+    for day in ["2025-05-02", "2025-05-03"]:
+        f(*split(df, day))
+    assert list(f.models) == [pd.Timestamp("2025-05-01")]  # one model for May
+    # May's model can't depend on May: scrambling May changes nothing it learned.
+    scrambled = df.copy()
+    scrambled.loc[scrambled["date"] >= pd.Timestamp("2025-05-01").date(), "lmp"] = 999.0
+    g = LightGBMForecaster()
+    history, target = split(scrambled, "2025-05-03")
+    g(history, target)
+    X = make_features(df, rows_for(df, "2025-04-30"))[FEATURES]
+    np.testing.assert_allclose(f.models[pd.Timestamp("2025-05-01")].predict(X),
+                               g.models[pd.Timestamp("2025-05-01")].predict(X))
+
+
+def test_lightgbm_refuses_to_train_on_too_little_history():
+    df = duck_days("2025-04-20", "2025-05-03")
+    with pytest.raises(ValueError, match="too little history"):
+        LightGBMForecaster()(*split(df, "2025-05-02"))

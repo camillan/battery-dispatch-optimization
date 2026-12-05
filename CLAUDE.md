@@ -34,7 +34,7 @@ and measure how much revenue each forecast would earn.
 ## Progress
 
 Run everything from the project folder with `.venv/bin/python -m src.<script>`
-(fetch/clean take `--year`, default 2025; backtest takes `--method perfect_foresight|naive|sarima`; run perfect_foresight
+(fetch/clean take `--year`, default 2025; backtest takes `--method perfect_foresight|naive|sarima|lightgbm`; run perfect_foresight
 first, since the others are scored against its CSV);
 tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
 
@@ -48,8 +48,8 @@ tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
 | 6. Perfect-foresight backtest | done (rerun with wear) | `src/backtest.py`, `src/plots.py`, `results/` |
 | 7. Naive forecast (tomorrow = today) | done | `src/forecasts.py`, `results/backtest_naive.csv` |
 | 8. SARIMA forecast | done | `src/forecasts.py`, `results/backtest_sarima.csv` (~5 min run) |
-| 9. LightGBM forecast | **next** | confirm features with the user first |
-| 10. Results table: % of perfect foresight, plus MAE | to do | |
+| 9. LightGBM forecast | done | `src/forecasts.py`, `results/backtest_lightgbm.csv` (~1 min run) |
+| 10. Results table: % of perfect foresight, plus MAE | **next** | also the forecast-vs-perfect dispatch chart |
 | 11. README for employers | to do | include the formal MILP: objective and every constraint, in math notation (user asked) |
 
 Key results so far (2025, with $20/MWh wear; profit = revenue minus wear):
@@ -61,6 +61,7 @@ Key results so far (2025, with $20/MWh wear; profit = revenue minus wear):
 | Perfect foresight | $25,972 | 100% | $47,548 | $21,575 | 0 | 0.80 |
 | SARIMA | $23,889 | 92.0% | $47,009 | $23,120 | 5.97 | 0.86 |
 | Naive | $23,429 | 90.2% | $45,005 | $21,575 | 6.21 | 0.80 |
+| LightGBM | $23,324 | 89.8% | $46,278 | $22,954 | 6.06 | 0.85 |
 
 - Wear roughly halves profit and cuts cycling from 1.3 to 0.8/day; perfect foresight
   now sits idle on 53 days. Before wear: ceiling $52,019, naive 95.9%, SARIMA 96.6%.
@@ -69,6 +70,10 @@ Key results so far (2025, with $20/MWh wear; profit = revenue minus wear):
 - Both forecasts struggle Sep–Dec (naive 31% in Dec; SARIMA loses money in Dec,
   -19%), when spreads are thin and a wrong guess costs wear for little revenue.
   SARIMA cycles more than perfect (wear $23,120), so it pays for mistaken trades.
+- LightGBM finishes just below naive despite a lower MAE: it wins Jul and Oct but
+  loses badly in Aug and Dec (-49%). Its inputs are only past prices, so it has
+  little that naive lacks; the Version 2 inputs (load, solar/wind, gas) are what
+  could separate it. Settings stay as fixed up front (no tuning on 2025).
 - Daylight saving in naive (user's choice): match by clock hour; an hour missing
   yesterday takes yesterday's previous hour; a repeated hour uses the first one.
 
@@ -85,7 +90,11 @@ Key results so far (2025, with $20/MWh wear; profit = revenue minus wear):
   sees links between neighbouring hours), 4-week rolling window, refit daily. Counts
   hours, not clock hours, so it is off by one hour on the 2 daylight-saving days.
   A failed fit falls back to naive for that day and is counted.
-- **LightGBM features** (proposed; confirm with the user before building):
+- **LightGBM settings:** library defaults (100 rounds, learning rate 0.1, 31 leaves),
+  seed 0, L2 loss, native `lgb.train` (no scikit-learn). Each month's model trains
+  on the 365 days before the 1st of that month; rows without a full prior week are
+  dropped.
+- **LightGBM features** (confirmed by the user and built):
   - Prices: same hour on D-1, D-2, D-7; 7-day average for that hour; D-1 daily
     mean, min and max.
   - Calendar: hour of day, day of week, month, US holiday flag.
