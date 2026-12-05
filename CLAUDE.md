@@ -28,7 +28,7 @@ and measure how much revenue each forecast would earn.
 ## Progress
 
 Run everything from the project folder with `.venv/bin/python -m src.<script>`
-(fetch/clean take `--year`, default 2025; backtest takes `--method perfect_foresight|naive`);
+(fetch/clean take `--year`, default 2025; backtest takes `--method perfect_foresight|naive|sarima`);
 tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
 
 | Step | Status | Where |
@@ -40,8 +40,8 @@ tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
 | 5. Battery optimizer (MILP, cvxpy + HiGHS) | done | `src/optimizer.py` |
 | 6. Perfect-foresight backtest | done | `src/backtest.py`, `src/plots.py`, `results/` |
 | 7. Naive forecast (tomorrow = today) | done | `src/forecasts.py`, `results/backtest_naive.csv` |
-| 8. SARIMA forecast | **next** | add to `src/forecasts.py` and `METHODS` in `src/backtest.py` |
-| 9. LightGBM forecast | to do | |
+| 8. SARIMA forecast | done | `src/forecasts.py`, `results/backtest_sarima.csv` (~5 min run) |
+| 9. LightGBM forecast | **next** | confirm features with the user first |
 | 10. Results table: % of perfect foresight, plus MAE | to do | |
 | 11. README for employers | to do | |
 
@@ -54,6 +54,8 @@ Key results so far:
   Nov and Dec (89%); 7 losing days, worst 2025-12-31 (-$35).
 - Daylight saving in naive (user's choice): match by clock hour; an hour missing
   yesterday takes yesterday's previous hour; a repeated hour uses the first one.
+- SARIMA: **$50,248 = 96.6%**, MAE $5.97/MWh, 0 failed fits. Beats naive in 9 of
+  12 months; biggest gain November (94% vs 89%). Wins 188 days, loses 154.
 
 ## Forecasting decisions (settled; don't reopen unless the user asks)
 
@@ -63,8 +65,11 @@ Key results so far:
 - **No validation set in Version 1.** Pick sensible model settings up front, write
   them here, and don't tune them on 2025 results.
 - **LightGBM:** rolling 365-day training window, retrained monthly.
-- **SARIMA** (the user's choice, kept over linear regression): short rolling window
-  of a few weeks, refit daily.
+- **SARIMA** (the user's choice, kept over linear regression): SARIMA(1,0,1)(1,1,1)24,
+  one hourly model per day (user chose this over 24 per-hour models, because it
+  sees links between neighbouring hours), 4-week rolling window, refit daily. Counts
+  hours, not clock hours, so it is off by one hour on the 2 daylight-saving days.
+  A failed fit falls back to naive for that day and is counted.
 - **LightGBM features** (proposed; confirm with the user before building):
   - Prices: same hour on D-1, D-2, D-7; 7-day average for that hour; D-1 daily
     mean, min and max.

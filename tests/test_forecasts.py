@@ -6,7 +6,8 @@ import pytest
 
 from src.backtest import PRICE_COLUMNS
 from src.clean_data import add_date_columns
-from src.forecasts import naive
+from src import forecasts
+from src.forecasts import naive, sarima
 
 TZ = "US/Pacific"
 
@@ -76,3 +77,48 @@ def test_naive_needs_some_history():
     history, target = split(hourly("2025-04-01", "2025-04-02"), "2025-04-01")
     with pytest.raises(ValueError, match="earlier day"):
         naive(history, target)
+
+
+def duck_days(start: str, end: str) -> pd.DataFrame:
+    """Hourly prices with a repeating daily duck shape plus a little noise."""
+    df = hourly(start, end)
+    rng = np.random.default_rng(0)
+    shape = np.where((df["hour"] >= 10) & (df["hour"] < 15), -5.0, 40.0)
+    df["lmp"] = shape + np.where(df["hour"] >= 18, 20.0, 0.0) + rng.normal(0, 1, len(df))
+    return df
+
+
+@pytest.mark.parametrize("day, hours", [("2025-04-30", 24), ("2025-03-09", 23), ("2025-11-02", 25)])
+def test_sarima_forecasts_every_hour_of_the_day(day, hours):
+    start = (pd.Timestamp(day) - pd.Timedelta(days=30)).strftime("%Y-%m-%d")
+    end = (pd.Timestamp(day) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    history, target = split(duck_days(start, end), day)
+    forecast = sarima(history, target)
+    assert len(forecast) == hours
+    assert np.all(np.isfinite(forecast))
+
+
+def test_sarima_learns_the_daily_shape():
+    history, target = split(duck_days("2025-04-01", "2025-05-01"), "2025-04-30")
+    forecast = sarima(history, target)
+    assert forecast[19] - forecast[12] > 40  # evening well above midday
+
+
+def test_sarima_ignores_data_older_than_its_window():
+    df = duck_days("2025-03-01", "2025-05-01")
+    history, target = split(df, "2025-04-30")
+    old = history.copy()
+    cutoff = len(old) - forecasts.SARIMA_WINDOW_WEEKS * 7 * 24
+    old.loc[old.index[:cutoff], "lmp"] = 999.0  # scramble everything outside the window
+    np.testing.assert_allclose(sarima(history, target), sarima(old, target))
+
+
+def test_sarima_falls_back_to_naive_when_fit_fails(monkeypatch):
+    def broken(*args, **kwargs):
+        raise np.linalg.LinAlgError("singular")
+
+    monkeypatch.setattr(forecasts, "SARIMAX", broken)
+    monkeypatch.setattr(sarima, "fallbacks", [])
+    history, target = split(duck_days("2025-04-01", "2025-05-01"), "2025-04-30")
+    np.testing.assert_allclose(sarima(history, target), naive(history, target))
+    assert len(sarima.fallbacks) == 1

@@ -24,7 +24,7 @@ import pandas as pd
 
 from src import config
 from src.clean_data import load_prices
-from src.forecasts import naive
+from src.forecasts import naive, sarima
 from src.optimizer import optimize_day, revenue
 
 PRICE_COLUMNS = ["lmp", "energy", "congestion", "loss"]
@@ -104,6 +104,7 @@ METHODS = {
     # name: (label for charts and printouts, function that builds the forecast)
     "perfect_foresight": ("Perfect foresight", perfect_foresight),
     "naive": ("Naive (tomorrow = today)", lambda prices: naive),
+    "sarima": ("SARIMA", lambda prices: sarima),
 }
 
 
@@ -127,6 +128,9 @@ def main() -> None:
     print(f"{label} revenue, {config.YEAR}: ${s['total_revenue']:,.0f} "
           f"(${s['per_kw_year']:,.0f}/kW-year)  |  forecast MAE: "
           f"${results['forecast_mae'].mean():.2f}/MWh")
+    if name == "sarima":
+        print(f"SARIMA fits that failed and fell back to naive: {len(sarima.fallbacks)} "
+              f"{[str(d) for d in sarima.fallbacks]}")
     ceiling_file = config.RESULTS_DIR / "backtest_perfect_foresight.csv"
     if name != "perfect_foresight" and ceiling_file.exists():
         ceiling = pd.read_csv(ceiling_file)["revenue"].sum()

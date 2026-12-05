@@ -8,8 +8,19 @@ Each forecast has the shape run_backtest expects:
 target day's hours with prices removed. See src/backtest.py.
 """
 
+import warnings
+
 import numpy as np
 import pandas as pd
+from statsmodels.tools.sm_exceptions import ConvergenceWarning
+from statsmodels.tsa.statespace.sarimax import SARIMAX
+
+# SARIMA settings, fixed up front (no tuning on 2025 results).
+# (p, d, q) = (1, 0, 1): one hour of short-term memory, plus one past forecast error.
+# (P, D, Q, s) = (1, 1, 1, 24): compare each hour with the same hour yesterday.
+SARIMA_ORDER = (1, 0, 1)
+SARIMA_SEASONAL_ORDER = (1, 1, 1, 24)
+SARIMA_WINDOW_WEEKS = 4  # rolling training window, refit every day
 
 
 def naive(history: pd.DataFrame, target: pd.DataFrame) -> np.ndarray:
@@ -33,3 +44,33 @@ def naive(history: pd.DataFrame, target: pd.DataFrame) -> np.ndarray:
     # after, in case a day ever starts late).
     by_hour = by_hour.reindex(range(24)).ffill().bfill()
     return by_hour.loc[target["hour"]].to_numpy()
+
+
+def sarima(history: pd.DataFrame, target: pd.DataFrame) -> np.ndarray:
+    """Fit SARIMA on the last few weeks of hourly prices, then forecast the
+    target day's hours one after another.
+
+    The model treats prices as one continuous line of hours, so on daylight-
+    saving days its "same hour yesterday" is off by one hour. That affects
+    two days a year.
+
+    If the fit fails outright, fall back to the naive forecast for that day
+    (counted in `sarima.fallbacks`, so the run can report how often).
+    """
+    window = history["lmp"].iloc[-SARIMA_WINDOW_WEEKS * 7 * 24:].to_numpy()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ConvergenceWarning)
+            warnings.simplefilter("ignore", UserWarning)
+            model = SARIMAX(window, order=SARIMA_ORDER,
+                            seasonal_order=SARIMA_SEASONAL_ORDER).fit(disp=False)
+        forecast = model.forecast(len(target))
+        if not np.all(np.isfinite(forecast)):
+            raise ValueError("non-finite forecast")
+        return forecast
+    except Exception:
+        sarima.fallbacks.append(target["date"].iloc[0])
+        return naive(history, target)
+
+
+sarima.fallbacks = []
