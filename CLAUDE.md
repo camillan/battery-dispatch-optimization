@@ -50,7 +50,7 @@ then `src.compare` for the table and charts; tests with `.venv/bin/python -m pyt
 | 8. SARIMA forecast | done | `src/forecasts.py`, `results/backtest_sarima.csv` (~5 min run) |
 | 9. LightGBM forecast | done | `src/forecasts.py`, `results/backtest_lightgbm.csv` (~1 min run) |
 | 10. Results table: % of perfect foresight, plus MAE | done | `src/compare.py` → `results/summary.csv`, figures 07-09 |
-| 11. README for employers | **next** | include the formal MILP: objective and every constraint, in math notation (user asked) |
+| 11. README for employers | done | `README.md`: results, findings, formal MILP, leakage guards, how to run |
 
 Key results so far (2025, with $20/MWh wear; profit = revenue minus wear):
 - 2025 has 8,760 hours, 976 of them with negative prices (mostly Feb–May middays).
