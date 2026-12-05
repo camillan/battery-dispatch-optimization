@@ -119,14 +119,16 @@ Why each piece is there:
   of capacity over about 6,000 cycles, roughly \$27/MWh; published studies use about
   \$10-40.
 
-**Scoring.** The plan $(c^*, d^*)$ is chosen with forecast prices $\hat{p}_t$, then
+**Scoring.** The plan $(c^{\star}, d^{\star})$ is chosen with forecast prices $\hat{p}_t$, then
 paid at **actual** prices $p_t$:
 
-$$
-\text{profit} = \sum_t p_t \,(d^*_t - c^*_t) \;-\; w \sum_t d^*_t,
-\qquad
-\%\text{ of perfect} = \frac{\text{profit}_{\text{forecast}}}{\text{profit}_{\text{perfect foresight}}}
-$$
+```math
+\text{profit} = \sum_t p_t \,(d^{\star}_t - c^{\star}_t) \;-\; w \sum_t d^{\star}_t
+```
+
+```math
+\text{percent of perfect} = \frac{\text{profit}_{\text{forecast}}}{\text{profit}_{\text{perfect foresight}}}
+```
 
 Perfect foresight solves the same problem with $\hat{p}_t = p_t$, so no plan can
 beat it. It is the ceiling.
