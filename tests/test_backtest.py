@@ -6,7 +6,7 @@ import pytest
 
 from src.backtest import perfect_foresight, run_backtest
 from src.clean_data import add_date_columns
-from src.optimizer import optimize_day, revenue
+from src.optimizer import optimize_day, profit
 
 TZ = "US/Pacific"
 
@@ -25,10 +25,11 @@ def test_perfect_foresight_total_equals_sum_of_daily_best_plans():
     prices = fake_prices()
     results = run_backtest(prices, perfect_foresight(prices))
     expected = sum(
-        revenue(optimize_day(day["lmp"]), day["lmp"]) for _, day in prices.groupby("date")
+        profit(optimize_day(day["lmp"]), day["lmp"]) for _, day in prices.groupby("date")
     )
     assert len(results) == 3
-    assert results["revenue"].sum() == pytest.approx(expected)
+    assert results["profit"].sum() == pytest.approx(expected)
+    assert (results["profit"] == results["revenue"] - results["wear_cost"]).all()
     assert (results["forecast_mae"] == 0).all()  # perfect means zero error
 
 
@@ -56,11 +57,11 @@ def test_wrong_length_forecast_is_rejected():
 
 def test_bad_forecast_earns_less_than_perfect():
     prices = fake_prices()
-    perfect = run_backtest(prices, perfect_foresight(prices))["revenue"].sum()
+    perfect = run_backtest(prices, perfect_foresight(prices))["profit"].sum()
     # Upside-down forecast: expects midday expensive and evening cheap.
     flipped = lambda history, target: -prices.set_index("interval_start").loc[
         target["interval_start"], "lmp"].to_numpy()
-    assert run_backtest(prices, flipped)["revenue"].sum() < perfect
+    assert run_backtest(prices, flipped)["profit"].sum() < perfect
 
 
 def test_days_before_score_from_are_history_only():

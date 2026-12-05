@@ -8,14 +8,14 @@ Three stacked panels per day (each with its own units, sharing the hours):
 Run from the project folder:
     .venv/bin/python -m src.plots
 Picks a typical April day and a typical August day (the day whose perfect-
-foresight revenue is closest to that month's median) and saves the chart.
+foresight profit is closest to that month's median) and saves the chart.
 """
 
 import pandas as pd
 
 from src import config
 from src.explore import AXIS, BLUE, FIG_DIR, INK, INK_2, plt
-from src.optimizer import optimize_day, revenue
+from src.optimizer import optimize_day, profit
 
 CHARGE_COLOR = "#257de0"     # blue: buying from the grid
 DISCHARGE_COLOR = "#f47230"  # orange: selling to the grid
@@ -23,10 +23,10 @@ STORED_COLOR = "#00b894"     # aqua: energy in the battery
 
 
 def typical_day(results: pd.DataFrame, month: int):
-    """The day in `month` whose revenue is closest to that month's median."""
+    """The day in `month` whose profit is closest to that month's median."""
     in_month = results[pd.to_datetime(results["date"]).dt.month == month]
-    median = in_month["revenue"].median()
-    return in_month.loc[(in_month["revenue"] - median).abs().idxmin(), "date"]
+    median = in_month["profit"].median()
+    return in_month.loc[(in_month["profit"] - median).abs().idxmin(), "date"]
 
 
 def plot_dispatch(prices: pd.DataFrame, dates: list, out_name: str) -> None:
@@ -36,7 +36,7 @@ def plot_dispatch(prices: pd.DataFrame, dates: list, out_name: str) -> None:
         day = prices[prices["date"] == pd.Timestamp(date).date()]
         hours = list(range(len(day)))
         plan = optimize_day(day["lmp"])
-        earned = revenue(plan, day["lmp"])
+        earned = profit(plan, day["lmp"])
         ax_price, ax_action, ax_soc = axes[:, col]
 
         # Repeat the last price at the closing midnight so the step line spans the whole day.
@@ -45,7 +45,7 @@ def plot_dispatch(prices: pd.DataFrame, dates: list, out_name: str) -> None:
         ax_price.axhline(0, color=AXIS, linewidth=1)
         ax_price.set_title(f"{pd.Timestamp(date):%A, %B %-d, %Y}", loc="left",
                            fontsize=12, fontweight="bold", color=INK, pad=20)
-        ax_price.text(0, 1.03, f"Best possible plan earns ${earned:,.0f}",
+        ax_price.text(0, 1.03, f"Best possible plan nets ${earned:,.0f} after wear",
                       transform=ax_price.transAxes, color=INK_2)
         ax_price.set_ylabel("Price ($/MWh)")
 

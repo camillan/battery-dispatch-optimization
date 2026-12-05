@@ -21,3 +21,7 @@ HISTORY_YEARS = [2024]
 POWER_MW = 1.0              # max charge or discharge rate
 ENERGY_MWH = 4.0            # storage capacity (a "4-hour" battery)
 ROUND_TRIP_EFFICIENCY = 0.85  # 85% of energy put in comes back out
+# Battery wear, charged per MWh discharged (one discharge per cycle, so each cycle
+# is counted once). Fixed up front, not tuned on 2025. Rough basis: ~$150k per MWh
+# to replace cells, ~6,000 full cycles of life -> ~$27/MWh; studies use ~$10-40.
+WEAR_COST_PER_MWH = 20.0

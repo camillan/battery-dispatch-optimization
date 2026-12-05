@@ -13,22 +13,29 @@ and measure how much revenue each forecast would earn.
   `score_from` skips scoring those days).
 - **Battery:** 1 MW power, 4 MWh energy (a 4-hour battery), 85% round-trip efficiency,
   cannot charge and discharge in the same hour.
+- **Wear (degradation) cost:** $20 per MWh discharged (`config.WEAR_COST_PER_MWH`),
+  in the optimizer's objective, not a constraint. Charged on discharge only, so each
+  cycle counts once. No cycle cap. Fixed up front, not tuned on 2025. Basis: ~$150k/MWh
+  to replace cells over ~6,000 cycles is ~$27/MWh; studies use ~$10-40. (User chose
+  to bring this into Version 1, before LightGBM.)
 - **Optimizer:** a mixed-integer linear program (MILP: an LP plus one yes/no
   charge-or-discharge switch per hour) that picks the best hourly schedule for a
-  given price forecast. Each day starts and ends empty.
+  given price forecast, maximizing revenue minus wear. Each day starts and ends empty.
 - **Forecasts compared:**
   1. Perfect foresight: uses actual prices. This is the ceiling.
   2. Naive: tomorrow's prices = today's prices.
   3. Classic time series model (statsmodels, e.g. SARIMA).
   4. LightGBM using lagged prices and calendar features.
 - **Evaluation:** each schedule is chosen using its forecast, then paid at **actual**
-  prices.
-- **Headline metric:** % of perfect-foresight revenue each forecast captures.
+  prices, minus wear on what it actually discharged.
+- **Headline metric:** % of perfect-foresight **profit** (revenue minus wear) each
+  forecast captures. Gross revenue is kept as a column too.
 
 ## Progress
 
 Run everything from the project folder with `.venv/bin/python -m src.<script>`
-(fetch/clean take `--year`, default 2025; backtest takes `--method perfect_foresight|naive|sarima`);
+(fetch/clean take `--year`, default 2025; backtest takes `--method perfect_foresight|naive|sarima`; run perfect_foresight
+first, since the others are scored against its CSV);
 tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
 
 | Step | Status | Where |
@@ -38,24 +45,32 @@ tests with `.venv/bin/python -m pytest`. uv lives at `~/.local/bin/uv`.
 | 3. Clean into one hourly table | done | `src/clean_data.py` → `data/processed/prices_<year>.parquet` (2024 + 2025) |
 | 4. Explore (duck curve, heatmap, spreads) | done | `src/explore.py`, `results/figures/01-04` |
 | 5. Battery optimizer (MILP, cvxpy + HiGHS) | done | `src/optimizer.py` |
-| 6. Perfect-foresight backtest | done | `src/backtest.py`, `src/plots.py`, `results/` |
+| 6. Perfect-foresight backtest | done (rerun with wear) | `src/backtest.py`, `src/plots.py`, `results/` |
 | 7. Naive forecast (tomorrow = today) | done | `src/forecasts.py`, `results/backtest_naive.csv` |
 | 8. SARIMA forecast | done | `src/forecasts.py`, `results/backtest_sarima.csv` (~5 min run) |
 | 9. LightGBM forecast | **next** | confirm features with the user first |
 | 10. Results table: % of perfect foresight, plus MAE | to do | |
-| 11. README for employers | to do | |
+| 11. README for employers | to do | include the formal MILP: objective and every constraint, in math notation (user asked) |
 
-Key results so far:
+Key results so far (2025, with $20/MWh wear; profit = revenue minus wear):
 - 2025 has 8,760 hours, 976 of them with negative prices (mostly Feb–May middays).
-- Perfect-foresight ceiling: **$52,019** for 2025 ($52/kW-year), about 1.3 cycles/day.
-  Best month March ($7,492), worst December ($1,509).
-- 2024 history: 8,784 hours, 1,169 negative.
-- Naive: **$49,881 = 95.9% of perfect foresight**, MAE $6.21/MWh. Weakest in
-  Nov and Dec (89%); 7 losing days, worst 2025-12-31 (-$35).
+  2024 history: 8,784 hours, 1,169 negative.
+
+| Forecast | Profit | % of perfect | Revenue | Wear | MAE $/MWh | Cycles/day |
+|---|---|---|---|---|---|---|
+| Perfect foresight | $25,972 | 100% | $47,548 | $21,575 | 0 | 0.80 |
+| SARIMA | $23,889 | 92.0% | $47,009 | $23,120 | 5.97 | 0.86 |
+| Naive | $23,429 | 90.2% | $45,005 | $21,575 | 6.21 | 0.80 |
+
+- Wear roughly halves profit and cuts cycling from 1.3 to 0.8/day; perfect foresight
+  now sits idle on 53 days. Before wear: ceiling $52,019, naive 95.9%, SARIMA 96.6%.
+- Naive's wear equals perfect's exactly: naive runs yesterday's perfect plan, so it
+  discharges the same total MWh, just a day late (a useful sanity check).
+- Both forecasts struggle Sep–Dec (naive 31% in Dec; SARIMA loses money in Dec,
+  -19%), when spreads are thin and a wrong guess costs wear for little revenue.
+  SARIMA cycles more than perfect (wear $23,120), so it pays for mistaken trades.
 - Daylight saving in naive (user's choice): match by clock hour; an hour missing
   yesterday takes yesterday's previous hour; a repeated hour uses the first one.
-- SARIMA: **$50,248 = 96.6%**, MAE $5.97/MWh, 0 failed fits. Beats naive in 9 of
-  12 months; biggest gain November (94% vs 89%). Wins 188 days, loses 154.
 
 ## Forecasting decisions (settled; don't reopen unless the user asks)
 
@@ -82,8 +97,9 @@ Key results so far:
 
 ## Version 2 ideas (not in scope now)
 
-- Battery wear cost per MWh cycled. Without it the optimizer makes tiny "swap" trades
-  on negative-price afternoons (e.g. 2025-04-03 1–3 p.m.) that wear wouldn't justify.
+- Multiple markets: co-optimize day-ahead with real-time energy and ancillary
+  services (regulation, reserves), which compete for the same MW.
+- Wear-cost sensitivity: rerun at $10 and $30/MWh for the README.
 - More LightGBM inputs that are known day-ahead: CAISO load and solar/wind
   forecasts (via gridstatus), natural gas prices.
 - A validation year (download 2023, tune on 2024, test on 2025).

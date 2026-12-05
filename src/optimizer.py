@@ -17,7 +17,10 @@ Rules:
     - Start and end the day at fixed levels (empty by default), so the
       battery never sells energy it didn't buy that day.
 
-Goal: maximize sum over hours of price[t] * (discharge[t] - charge[t]).
+Goal: maximize profit = revenue - wear
+    sum over hours of price[t] * (discharge[t] - charge[t])  -  wear_cost * discharge[t]
+Wear is charged per MWh discharged, so a cycle only happens when the price spread
+pays for both the round-trip loss and the wear.
 Hours are 1 hour long, so MW and MWh are the same number per hour.
 """
 
@@ -35,6 +38,7 @@ def optimize_day(
     round_trip_efficiency: float = config.ROUND_TRIP_EFFICIENCY,
     soc_start: float = 0.0,
     soc_end: float = 0.0,
+    wear_cost: float = config.WEAR_COST_PER_MWH,
 ) -> pd.DataFrame:
     """Best hourly plan for the given prices ($/MWh). Works for any number of
     hours, so 23- and 25-hour daylight-saving days are fine.
@@ -60,7 +64,8 @@ def optimize_day(
         soc[0] == soc_start,
         soc[n] == soc_end,
     ]
-    problem = cp.Problem(cp.Maximize(p @ (discharge - charge)), constraints)
+    objective = p @ (discharge - charge) - wear_cost * cp.sum(discharge)
+    problem = cp.Problem(cp.Maximize(objective), constraints)
     problem.solve(solver=cp.HIGHS)
     if problem.status != cp.OPTIMAL:
         raise RuntimeError(f"Optimizer did not find a solution (status: {problem.status})")
@@ -84,3 +89,14 @@ def revenue(schedule: pd.DataFrame, actual_prices) -> float:
     the prices really turned out to be. That's how we score each forecast.
     """
     return float(np.dot(np.asarray(actual_prices, dtype=float), schedule["net_mw"]))
+
+
+def wear(schedule: pd.DataFrame, wear_cost: float = config.WEAR_COST_PER_MWH) -> float:
+    """Cost of battery wear for a plan ($): wear_cost per MWh discharged."""
+    return float(wear_cost * schedule["discharge_mw"].sum())
+
+
+def profit(schedule: pd.DataFrame, actual_prices,
+           wear_cost: float = config.WEAR_COST_PER_MWH) -> float:
+    """Revenue at ACTUAL prices minus wear: what a plan really nets ($)."""
+    return revenue(schedule, actual_prices) - wear(schedule, wear_cost)
